@@ -62,12 +62,12 @@ test('the list offers a new game, and asks first', () => {
   const list = new CaughtList(caught, () => { started++; return true; });
   const screen = new Screen(80, 24);
   const shows = () => { list.draw(screen); return screen.toString(); };
-  assert.match(shows(), /Press N to start a new game/);
+  assert.match(shows(), /press n to start a new game/);
   caught.add(byNumber.get(1));
-  assert.match(shows(), /Press N to start a new game/);
+  assert.match(shows(), /press n to start a new game/);
   for (const no of ['n', 'c', 'escape']) {
     list.press('n');
-    assert.match(shows(), /Start a new game\? You've caught 1\/151\. \(y\/n\)/);
+    assert.match(shows(), /start a new game\? you've caught 1\/151\. \(y\/n\)/);
     list.press(' ');
     assert.ok(list.asking, 'other keys are ignored');
     list.press(no);
@@ -78,6 +78,57 @@ test('the list offers a new game, and asks first', () => {
   list.press('y');
   assert.equal(started, 1);
 });
+
+test('m switches between caught and missing, keeping your place in each', () => {
+  const caught = new Caught(join(tmpdir(), 'pokeascii-no-such-folder', 'x.json'));
+  for (const n of [1, 2, 4]) caught.counts.set(n, 1);
+  const list = new CaughtList(caught);
+  const screen = new Screen(80, 24);
+  const shows = () => { list.draw(screen); return screen.toString(); };
+  list.press('down');
+  assert.match(shows(), /CAUGHT LIST[\s\S]*> No\. 2\b[\s\S]*m missing/);
+  list.press('m');
+  assert.match(shows(), /MISSING LIST {2}148 to go[\s\S]*> No\. 3\b[\s\S]*m caught/);
+  assert.doesNotMatch(shows(), /No\. [124]\n/);
+  assert.equal(screen.colors[80 + 2], 196, 'the title is red');
+  assert.equal(screen.colors[4 * 80 + 3], 196, 'so are the names');
+  list.press('down');
+  assert.match(shows(), /> No\. 5\b/);
+  list.press('m');
+  assert.match(shows(), /> No\. 2\b/);
+  list.press('m');
+  assert.match(shows(), /> No\. 5\b/);
+  for (let n = 1; n <= 151; n++) caught.counts.set(n, 1);
+  assert.match(new CaughtList(caught).caught.score, /151\/151/);
+  const full = new CaughtList(caught);
+  full.press('m');
+  full.press('down');
+  full.draw(screen);
+  assert.match(screen.toString(), /Congrats, you've caught every one!/);
+});
+
+test('the list is completed once a game, and says so', () => inFolder((folder) => {
+  const caught = new Caught(join(folder, 'caught.json'));
+  const catchAll = () => Array.from({ length: 151 }, (_, i) => caught.add(byNumber.get(i + 1)));
+  const screen = new Screen(80, 24);
+  let shown = 0;
+  const list = new CaughtList(caught, undefined, () => { shown++; });
+  for (let game = 0; game < 2; game++) {
+    const results = catchAll();
+    assert.equal(results.indexOf(true), 150, 'only the last one completes it');
+    assert.equal(caught.add(byNumber.get(7)), false, 'and only the first time');
+    list.draw(screen);
+    assert.match(screen.toString(), /151\/151 +COMPLETE! Congrats/);
+    assert.match(screen.toString(), /w congrats   c back +press n to start a new game/);
+    list.press('w');
+    assert.equal(shown, game + 1);
+    caught.startOver();
+    list.draw(screen);
+    assert.doesNotMatch(screen.toString(), /COMPLETE|w congrats/);
+    list.press('w');
+    assert.equal(shown, game + 1, 'only once it is earned');
+  }
+}));
 
 test('the list shows everyone caught, at any size, without saying dino', () => {
   for (const [w, h] of [[80, 24], [120, 40], [20, 8], [1, 1]]) {

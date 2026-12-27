@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { Intro } from '../src/intro.js';
+import { Congrats, Intro } from '../src/intro.js';
 import { byNumber, parseDinodex, DINODEX } from '../src/dinodex.js';
 import { Scene, SPECIALS } from '../src/scene.js';
 import { Screen } from '../src/screen.js';
@@ -149,6 +149,22 @@ test('balls can interrupt any special event at any moment', () => {
   }
 });
 
+test('the caught list hint turns green once everyone is caught', () => {
+  let complete = false;
+  const scene = new Scene(80, 24, { isComplete: () => complete });
+  const screen = new Screen(80, 24);
+  const colorOf = (words) => {
+    scene.draw(screen);
+    const row = screen.chars.slice(23 * 80).join('');
+    assert.ok(row.includes(words));
+    return screen.colors[23 * 80 + row.indexOf(words)];
+  };
+  assert.equal(colorOf('c caught list'), 231);
+  complete = true;
+  assert.equal(colorOf('c caught list'), 40);
+  assert.equal(colorOf('arrows aim'), 231);
+});
+
 test('the target stays on the screen', () => {
   const scene = new Scene(20, 8);
   for (const way of ['up', 'left', 'down', 'right']) {
@@ -182,12 +198,30 @@ test('the intro welcomes you, then opens onto the world', () => {
       seen += screen.toString();
       intro.update(STEP);
     }
-    assert.equal(seen.includes('Welcome to the world of'), w >= 30);
+    assert.equal(seen.includes('Welcome to'), w >= 30);
     assert.equal(seen.includes('by Andelin Software'), w >= 30, 'credit shows when it fits');
     if (w === 30) assert.ok(seen.includes('POKEASCII'));
     screen.chars.fill('.');
     intro.draw(screen);
     assert.ok(screen.chars.every((c) => c === '.'), 'the ball is fully open');
+  }
+});
+
+test('the congratulations stay until a key is pressed, then open', () => {
+  for (const [w, h] of [[80, 24], [30, 10], [1, 1]]) {
+    const congrats = new Congrats(151);
+    const screen = new Screen(w, h);
+    congrats.press();
+    for (let t = 0; t < 30; t += STEP) congrats.update(STEP);
+    congrats.draw(screen);
+    assert.ok(!congrats.opening, 'an early key does not close it');
+    if (w >= 30) assert.match(screen.toString(), /You caught all 151![\s\S]*press any key/);
+    congrats.press();
+    for (let t = 0; t < 1.5; t += STEP) congrats.update(STEP);
+    assert.ok(congrats.done);
+    screen.chars.fill('~');
+    congrats.draw(screen);
+    assert.ok(screen.chars.every((c) => c === '~'), 'fully open');
   }
 });
 

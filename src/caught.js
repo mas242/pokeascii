@@ -1,7 +1,7 @@
 // Everyone caught so far, kept in a small file so it lasts between runs.
 import { copyFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { byNumber, DINODEX } from './dinodex.js';
-import { GREY, RED, WHITE, YELLOW } from './sprites.js';
+import { GREEN, GREY, RED, WHITE, YELLOW } from './sprites.js';
 
 export class Caught {
   constructor(file) {
@@ -20,15 +20,18 @@ export class Caught {
     }
   }
 
+  // Returns whether this one completes the list.
   add(dino) {
     // Another window may have caught something since we last looked.
     this.counts = this.read() ?? this.counts;
+    const wasComplete = this.complete;
     this.counts.set(dino.number, (this.counts.get(dino.number) ?? 0) + 1);
     try {
       this.save();
     } catch {
       // Nowhere to save: the list still works until we quit.
     }
+    return this.complete && !wasComplete;
   }
 
   save() {
@@ -58,6 +61,10 @@ export class Caught {
 
   get numbers() { return [...this.counts.keys()].sort((a, b) => a - b); }
 
+  get missing() { return DINODEX.map((dino) => dino.number).filter((number) => !this.counts.has(number)); }
+
+  get complete() { return this.counts.size === DINODEX.length; }
+
   get score() { return `${this.counts.size}/${DINODEX.length}`; }
 }
 
@@ -68,16 +75,21 @@ const LIST_WIDTH = 20;
 
 // The screen that shows them: numbers down the left, the chosen one's drawing
 // on the right. `onNewGame` is called once the player is sure, and says whether
-// it worked.
+// it worked. `onCongrats` shows the congratulations again, once they're earned.
 export class CaughtList {
-  constructor(caught, onNewGame = () => true) {
+  constructor(caught, onNewGame = () => true, onCongrats = () => {}) {
     this.caught = caught;
     this.onNewGame = onNewGame;
+    this.onCongrats = onCongrats;
     this.asking = false;
     this.failed = false;
+    this.missing = false; // showing who is left to catch instead
     this.chosen = 0;
+    this.otherChosen = 0; // the place kept in the list not showing
     this.page = 1;
   }
+
+  get numbers() { return this.missing ? this.caught.missing : this.caught.numbers; }
 
   press(key) {
     if (this.asking) {
@@ -87,28 +99,39 @@ export class CaughtList {
     }
     this.failed = false;
     if (key === 'n') this.asking = true;
+    if (key === 'w' && this.caught.complete) this.onCongrats();
+    if (key === 'm') {
+      this.missing = !this.missing;
+      [this.chosen, this.otherChosen] = [this.otherChosen, this.chosen];
+    }
     const step = { up: -1, down: 1, left: -this.page, right: this.page }[key] ?? 0;
-    this.chosen = Math.max(0, Math.min(this.caught.numbers.length - 1, this.chosen + step));
+    this.chosen = Math.max(0, Math.min(this.numbers.length - 1, this.chosen + step));
   }
 
   draw(screen) {
     const { width, height } = screen;
-    const { numbers, counts, score } = this.caught;
+    const { counts, score } = this.caught;
+    const { numbers, missing } = this;
     const write = (x, y, line, color) => [...line].forEach((char, i) => screen.set(x + i, y, char, color));
 
     screen.clear();
-    write(2, 1, `CAUGHT LIST  ${score}`, YELLOW);
-    const help = numbers.length ? 'arrows look   c back' : 'c back';
+    if (missing) write(2, 1, `MISSING LIST  ${numbers.length} to go`, RED);
+    else write(2, 1, `CAUGHT LIST  ${score}`, YELLOW);
+    if (this.caught.complete && !missing) write(24, 1, 'COMPLETE! Congrats, you caught every one!', GREEN);
+
+    const help = this.asking ? ''
+      : `${numbers.length ? 'arrows look   ' : ''}m ${missing ? 'caught' : 'missing'}   ${this.caught.complete ? 'w congrats   ' : ''}c back`;
     write(2, height - 1, help, GREY);
     // On the far right, or a row higher if the window is too narrow for both.
-    const [notice, color] = this.asking ? [newGameQuestion(this.caught), RED]
-      : this.failed ? ["Sorry, that didn't work. Your list is unchanged.", RED]
-        : ['Press N to start a new game', YELLOW];
+    const [notice, color] = this.asking ? [newGameQuestion(this.caught).toLowerCase(), RED]
+      : this.failed ? ["sorry, that didn't work. your list is unchanged.", RED]
+        : ['press n to start a new game', YELLOW];
     const x = Math.max(0, width - notice.length - 2);
     write(x, x > help.length + 4 ? height - 1 : height - 2, notice, color);
+
     if (!numbers.length) {
-      write(2, LIST_TOP, 'Nothing caught yet.', WHITE);
-      write(2, LIST_TOP + 1, 'Aim with the arrows, throw with space.', WHITE);
+      write(2, LIST_TOP, missing ? "Congrats, you've caught every one!" : 'Nothing caught yet.', WHITE);
+      if (!missing) write(2, LIST_TOP + 1, 'Aim with the arrows, throw with space.', WHITE);
       return;
     }
 
@@ -116,9 +139,9 @@ export class CaughtList {
     const first = Math.floor(this.chosen / this.page) * this.page;
     numbers.slice(first, first + this.page).forEach((number, row) => {
       const here = first + row === this.chosen;
-      const count = counts.get(number);
+      const count = counts.get(number) ?? 0;
       const line = `${here ? '>' : ' '} ${byNumber.get(number).label.padEnd(8)}${count > 1 ? `x${count}` : ''}`;
-      write(1, LIST_TOP + row, line, here ? WHITE : GREY);
+      write(1, LIST_TOP + row, line, here ? WHITE : missing ? RED : GREY);
     });
 
     const { sprite, label } = byNumber.get(numbers[this.chosen]);
@@ -127,6 +150,6 @@ export class CaughtList {
     sprite.right[0].forEach((row, y) => row.forEach((cell, x) => {
       if (cell) screen.set(left + x, top + y, cell.char, sprite.paint[cell.key] ?? sprite.color);
     }));
-    write(left + Math.floor((sprite.width - label.length) / 2), top + sprite.height + 1, label, WHITE);
+    write(left + Math.floor((sprite.width - label.length) / 2), top + sprite.height + 1, label, missing ? RED : WHITE);
   }
 }

@@ -28,12 +28,14 @@ const NO_STEPS = new Set([23, 24, 50, 51, 88, 89, 100, 101, 132]); // slither, b
 const AIM_STEPS = { up: [0, -1], down: [0, 1], left: [-3, 0], right: [3, 0] };
 const AIM_SHOWS_FOR = 15; // seconds after it was last used
 const MOST_BALLS = 3; // in play at once
-const HINT = 'arrows aim   space throw   c caught list';
+const HINT = 'arrows aim   space throw   ';
+const LIST_HINT = 'c caught list'; // turns green once everyone is caught
 
 export class Scene {
-  constructor(width, height, { onCatch = () => {} } = {}) {
+  constructor(width, height, { onCatch = () => {}, isComplete = () => false } = {}) {
     this.bags = {};
     this.onCatch = onCatch;
+    this.isComplete = isComplete;
     this.reset(width, height);
   }
 
@@ -340,7 +342,10 @@ export class Scene {
 
   drawAim(screen) {
     const write = (x, y, line, color) => [...line].forEach((char, i) => screen.set(x + i, y, char, color));
-    if (this.time < this.hintUntil) write(1, this.height - 1, HINT, art.WHITE);
+    if (this.time < this.hintUntil) {
+      write(1, this.height - 1, HINT, art.WHITE);
+      write(1 + HINT.length, this.height - 1, LIST_HINT, this.isComplete() ? art.GREEN : art.WHITE);
+    }
     if (this.time < this.aim.until) write(this.aim.x - 1, this.aim.y, '[+]', this.aimedAt() ? art.RED : art.WHITE);
   }
 

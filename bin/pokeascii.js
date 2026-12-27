@@ -4,7 +4,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { Caught, CaughtList, newGameQuestion } from '../src/caught.js';
-import { Intro } from '../src/intro.js';
+import { DINODEX } from '../src/dinodex.js';
+import { Congrats, Intro } from '../src/intro.js';
 import { Keys } from '../src/keys.js';
 import { Scene } from '../src/scene.js';
 import { Screen } from '../src/screen.js';
@@ -22,7 +23,7 @@ Options:
 Keys:
   arrows   move the target
   space    throw a ball at it
-  c        open / close the caught list (press n there for a new game)
+  c        open / close the caught list (there, m shows who is missing and n starts a new game)
   p        pause / resume
   r        redraw with a brand new world
   q        quit (Ctrl+C and Esc work too)
@@ -76,7 +77,12 @@ function askNewGame(caught) {
 function run(caught) {
   const size = () => [stdout.columns || 80, stdout.rows || 24];
   const screen = new Screen(...size());
-  const scene = new Scene(...size(), { onCatch: (dino) => caught.add(dino) });
+  const scene = new Scene(...size(), {
+    isComplete: () => caught.complete,
+    onCatch: (dino) => { if (caught.add(dino)) congratsIn = 2.5; },
+  });
+  let congratsIn = Infinity; // seconds until the big moment, once it's earned
+  let congrats = null;
   let list = null; // the caught list, while it is open
   let intro = showIntro ? new Intro() : null;
   let paused = false;
@@ -96,11 +102,17 @@ function run(caught) {
     stdout.write('\x1b[0m\x1b[2J');
   };
 
+  const showCongrats = () => {
+    congratsIn = Infinity;
+    congrats = new Congrats(DINODEX.length);
+  };
+
   const startOver = () => {
     if (!caught.startOver()) return false;
     restart();
     list = null;
     paused = false;
+    congratsIn = Infinity;
     if (showIntro) intro = new Intro();
     return true;
   };
@@ -109,6 +121,10 @@ function run(caught) {
   stdin.setEncoding('utf8');
   const keys = new Keys((key) => {
     if (key === 'q' || key === '\x03') process.exit(0);
+    if (congrats) {
+      congrats.press();
+      return;
+    }
     if (list) {
       if (!list.asking && (key === 'c' || key === 'escape')) list = null;
       else list.press(key);
@@ -119,7 +135,7 @@ function run(caught) {
       intro = null;
       return;
     }
-    if (key === 'c') list = new CaughtList(caught, startOver);
+    if (key === 'c') list = new CaughtList(caught, startOver, showCongrats);
     if (key === 'p') paused = !paused;
     if (key === 'r') restart();
     if (['up', 'down', 'left', 'right'].includes(key)) scene.moveAim(key);
@@ -137,10 +153,17 @@ function run(caught) {
     intro?.update(dt);
     if (intro?.done) intro = null;
     // The world waits behind the ball until it starts to open.
-    if (!paused && !list && (!intro || intro.opening)) scene.update(dt);
+    if (!paused && !list && (!intro || intro.opening) && (!congrats || congrats.opening)) {
+      scene.update(dt);
+      congratsIn -= dt;
+      if (congratsIn <= 0) showCongrats();
+    }
+    congrats?.update(dt);
+    if (congrats?.done) congrats = null;
     if (list) list.draw(screen);
     else scene.draw(screen);
     intro?.draw(screen);
+    congrats?.draw(screen);
     const frame = screen.flush();
     if (frame) stdout.write(frame);
   }, 1000 / FPS);

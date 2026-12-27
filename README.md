@@ -31,6 +31,9 @@ To get a `pokeascii` command that works anywhere, run `npm link` in this folder 
 The target turns red when it is on someone. Everyone can be caught, whatever they are doing, but
 the ball doesn't always hold. Your caught list is kept in `.pokeascii.json` in your home folder.
 
+Press `m` on the caught list to see who you are missing, and again to go back. Once you
+have caught everyone, `w` shows the congratulations again.
+
 To start a new game, press `n` on the caught list, or run `pokeascii --new-game`. Both ask first.
 Your last list is kept as `.pokeascii.old.json`; rename it back to `.pokeascii.json` to return to it.
 
