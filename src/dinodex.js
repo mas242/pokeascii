@@ -1,4 +1,4 @@
-// Reads the drawings in dinos.txt. The format is explained at the top of
+// The dinodex: reads the drawings in dinos.txt. The format is explained at the top of
 // that file; anything before the first header is ignored.
 import { readFileSync } from 'node:fs';
 import { sprite } from './sprites.js';
@@ -31,7 +31,7 @@ function parsePaint(list, where) {
   return paint;
 }
 
-export function parseDinos(source) {
+export function parseDinodex(source) {
   const entries = [];
   for (const line of source.split(/\r?\n/)) {
     const match = HEADER.exec(line);
@@ -55,6 +55,6 @@ export function parseDinos(source) {
   });
 }
 
-export const DINOS = parseDinos(readFileSync(new URL('./dinos.txt', import.meta.url), 'utf8'));
-export const byNumber = new Map(DINOS.map((dino) => [dino.number, dino]));
-export const living = (...habitats) => DINOS.filter((dino) => habitats.includes(dino.habitat));
+export const DINODEX = parseDinodex(readFileSync(new URL('./dinos.txt', import.meta.url), 'utf8'));
+export const byNumber = new Map(DINODEX.map((dino) => [dino.number, dino]));
+export const living = (...habitats) => DINODEX.filter((dino) => habitats.includes(dino.habitat));

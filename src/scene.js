@@ -1,5 +1,5 @@
 import * as art from './sprites.js';
-import { byNumber, living } from './dinos.js';
+import { byNumber, living } from './dinodex.js';
 
 const rand = (min, max) => min + Math.random() * (max - min);
 const randInt = (min, max) => Math.floor(rand(min, max + 1));

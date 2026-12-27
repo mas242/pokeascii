@@ -1,5 +1,5 @@
 // Turns drawings into sprites, and holds the scenery. The dinos themselves
-// are drawn in dinos.txt and loaded by dinos.js.
+// are drawn in dinos.txt and loaded by dinodex.js.
 //
 // In the art:
 //   - spaces before the first and after the last character are see-through

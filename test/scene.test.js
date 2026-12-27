@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Intro } from '../src/intro.js';
-import { byNumber, parseDinos, DINOS } from '../src/dinos.js';
+import { byNumber, parseDinodex, DINODEX } from '../src/dinodex.js';
 import { Scene, SPECIALS } from '../src/scene.js';
 import { Screen } from '../src/screen.js';
 import { text } from '../src/sprites.js';
@@ -10,15 +10,15 @@ const STEP = 0.05;
 const chars = (row) => row.map((c) => c?.char ?? ' ').join('');
 
 test('all 151 are loaded, in order, with usable art and colours', () => {
-  assert.deepEqual(DINOS.map((dino) => dino.number), Array.from({ length: 151 }, (_, i) => i + 1));
-  for (const { name, sprite } of DINOS) {
+  assert.deepEqual(DINODEX.map((dino) => dino.number), Array.from({ length: 151 }, (_, i) => i + 1));
+  for (const { name, sprite } of DINODEX) {
     assert.ok(sprite.width > 0 && sprite.height > 1, name);
     for (const color of [sprite.color, ...Object.values(sprite.paint)]) assert.ok(color >= 0 && color <= 255, name);
   }
 });
 
 test('reads headers, colours and drawings', () => {
-  const [dino] = parseDinos('A note\n#7|Test|walk|75|#=130,==229\r\n   __\r\n  /=#>\r\n');
+  const [dino] = parseDinodex('A note\n#7|Test|walk|75|#=130,==229\r\n   __\r\n  /=#>\r\n');
   assert.equal(dino.name, 'Test');
   assert.deepEqual(dino.sprite.paint, { '#': 130, '=': 229 });
   assert.deepEqual(dino.sprite.right[0].map(chars), [' __ ', '/=#>']);
@@ -84,7 +84,7 @@ test('everyone in an area appears before anyone repeats', () => {
   scene.bags = {};
   const seen = new Set();
   while (!seen.size || scene.bags.plain.length) seen.add(scene.nextResident('plain').number);
-  assert.equal(seen.size, DINOS.filter((m) => ['walk', 'float'].includes(m.habitat)).length);
+  assert.equal(seen.size, DINODEX.filter((m) => ['walk', 'float'].includes(m.habitat)).length);
 });
 
 test('the intro welcomes you, then opens onto the world', () => {
