@@ -35,6 +35,50 @@ test('copes with a damaged file, or nowhere to save', () => inFolder((folder) =>
   assert.equal(lost.score, '1/151');
 }));
 
+test('a new game clears the list, and keeps the old one to one side', () => inFolder((folder) => {
+  const file = join(folder, 'caught.json');
+  const caught = new Caught(file);
+  const otherWindow = new Caught(file);
+  caught.add(byNumber.get(25));
+  assert.ok(caught.startOver());
+  assert.ok(caught.startOver(), 'an empty game does not replace the old one');
+  assert.equal(new Caught(file).score, '0/151');
+  assert.deepEqual(new Caught(join(folder, 'caught.old.json')).numbers, [25]);
+  otherWindow.counts.set(25, 1);
+  otherWindow.add(byNumber.get(4));
+  assert.deepEqual(new Caught(file).numbers, [4], 'another window does not bring the old list back');
+}));
+
+test('a new game that cannot be saved changes nothing', () => {
+  const caught = new Caught(join(tmpdir(), 'pokeascii-no-such-folder', 'x.json'));
+  caught.add(byNumber.get(1));
+  assert.equal(caught.startOver(), false);
+  assert.equal(caught.score, '1/151');
+});
+
+test('the list offers a new game, and asks first', () => {
+  const caught = new Caught(join(tmpdir(), 'pokeascii-no-such-folder', 'x.json'));
+  let started = 0;
+  const list = new CaughtList(caught, () => { started++; return true; });
+  const screen = new Screen(80, 24);
+  const shows = () => { list.draw(screen); return screen.toString(); };
+  assert.match(shows(), /Press N to start a new game/);
+  caught.add(byNumber.get(1));
+  assert.match(shows(), /Press N to start a new game/);
+  for (const no of ['n', 'c', 'escape']) {
+    list.press('n');
+    assert.match(shows(), /Start a new game\? You've caught 1\/151\. \(y\/n\)/);
+    list.press(' ');
+    assert.ok(list.asking, 'other keys are ignored');
+    list.press(no);
+    list.press('y');
+    assert.equal(started, 0);
+  }
+  list.press('n');
+  list.press('y');
+  assert.equal(started, 1);
+});
+
 test('the list shows everyone caught, at any size, without saying dino', () => {
   for (const [w, h] of [[80, 24], [120, 40], [20, 8], [1, 1]]) {
     const caught = new Caught(join(tmpdir(), 'pokeascii-no-such-folder', 'x.json'));

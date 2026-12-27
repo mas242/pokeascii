@@ -2,7 +2,8 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { Caught, CaughtList } from '../src/caught.js';
+import { createInterface } from 'node:readline';
+import { Caught, CaughtList, newGameQuestion } from '../src/caught.js';
 import { Intro } from '../src/intro.js';
 import { Keys } from '../src/keys.js';
 import { Scene } from '../src/scene.js';
@@ -13,6 +14,7 @@ const HELP = `Pokeascii - a world of wild critters for your terminal
 Usage: pokeascii [options]
 
 Options:
+  --new-game      clear your caught list and start again (asks first)
   --no-intro      go straight to the wild critters
   -h, --help      show this help
   -v, --version   show the version
@@ -20,7 +22,7 @@ Options:
 Keys:
   arrows   move the target
   space    throw a ball at it
-  c        open / close the caught list
+  c        open / close the caught list (press n there for a new game)
   p        pause / resume
   r        redraw with a brand new world
   q        quit (Ctrl+C and Esc work too)
@@ -32,7 +34,8 @@ const { stdin, stdout } = process;
 
 const args = process.argv.slice(2);
 const showIntro = !args.includes('--no-intro');
-const arg = args.find((a) => a !== '--no-intro');
+const newGame = args.includes('--new-game');
+const arg = args.find((a) => !['--no-intro', '--new-game'].includes(a));
 if (arg === '-h' || arg === '--help') {
   console.log(HELP);
 } else if (arg === '-v' || arg === '--version') {
@@ -44,13 +47,35 @@ if (arg === '-h' || arg === '--help') {
   console.error('pokeascii needs to run directly in a terminal.');
   process.exitCode = 1;
 } else {
-  run();
+  const caught = new Caught(join(homedir(), '.pokeascii.json'));
+  if (newGame) askNewGame(caught);
+  else run(caught);
 }
 
-function run() {
+// Asks even though they typed the option, as it's easy to repeat an old command.
+function askNewGame(caught) {
+  const prompt = createInterface({ input: stdin, output: stdout });
+  prompt.on('SIGINT', () => {
+    console.log('\nNothing changed.');
+    process.exit(0);
+  });
+  prompt.question(`${newGameQuestion(caught)} `, (answer) => {
+    prompt.close();
+    if (!/^y(es)?$/i.test(answer.trim())) {
+      console.log('Nothing changed.');
+      process.exit(0);
+    } else if (!caught.startOver()) {
+      console.error("pokeascii: couldn't start a new game. Your caught list is unchanged.");
+      process.exit(1);
+    } else {
+      run(caught);
+    }
+  });
+}
+
+function run(caught) {
   const size = () => [stdout.columns || 80, stdout.rows || 24];
   const screen = new Screen(...size());
-  const caught = new Caught(join(homedir(), '.pokeascii.json'));
   const scene = new Scene(...size(), { onCatch: (dino) => caught.add(dino) });
   let list = null; // the caught list, while it is open
   let intro = showIntro ? new Intro() : null;
@@ -71,12 +96,21 @@ function run() {
     stdout.write('\x1b[0m\x1b[2J');
   };
 
+  const startOver = () => {
+    if (!caught.startOver()) return false;
+    restart();
+    list = null;
+    paused = false;
+    if (showIntro) intro = new Intro();
+    return true;
+  };
+
   stdin.setRawMode(true);
   stdin.setEncoding('utf8');
   const keys = new Keys((key) => {
     if (key === 'q' || key === '\x03') process.exit(0);
     if (list) {
-      if (key === 'c' || key === 'escape') list = null;
+      if (!list.asking && (key === 'c' || key === 'escape')) list = null;
       else list.press(key);
       return;
     }
@@ -85,13 +119,14 @@ function run() {
       intro = null;
       return;
     }
-    if (key === 'c') list = new CaughtList(caught);
+    if (key === 'c') list = new CaughtList(caught, startOver);
     if (key === 'p') paused = !paused;
     if (key === 'r') restart();
     if (['up', 'down', 'left', 'right'].includes(key)) scene.moveAim(key);
     if (key === ' ' && !paused) scene.throwBall();
   });
   stdin.on('data', (input) => keys.feed(input));
+  stdin.resume(); // asking about a new game leaves it paused
   stdout.on('resize', restart);
 
   setInterval(() => {
