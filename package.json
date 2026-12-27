@@ -1,7 +1,7 @@
 {
   "name": "pokeascii",
   "version": "0.1.0",
-  "description": "A world of wild ASCII dinos for your terminal, like asciiquarium.",
+  "description": "A world of wild ASCII critters for your terminal, like asciiquarium.",
   "license": "MIT",
   "type": "module",
   "bin": {

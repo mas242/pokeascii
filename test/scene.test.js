@@ -74,6 +74,89 @@ test('evolving turns one dino into the next, on the same spot', () => {
   assert.equal(dino.y + dino.sprite.height - 1, dino.foot);
 });
 
+// A quiet scene with one dino standing still under the target.
+function aimedScene(props = {}, options = {}) {
+  const scene = new Scene(100, 30, options);
+  scene.entities = scene.entities.filter((e) => !e.dino);
+  const dino = scene.addWild('plain', { dino: byNumber.get(1), onScreen: true });
+  Object.assign(dino, { x: 40, vx: 0, ...props });
+  Object.assign(scene.aim, { x: 45, y: dino.y + 2 });
+  return { scene, dino };
+}
+function play(scene, seconds) {
+  for (let t = 0; t < seconds; t += STEP) {
+    scene.specialDelay = 99;
+    scene.update(STEP);
+  }
+}
+function withLuck(luck, action) {
+  const { random } = Math;
+  Math.random = () => luck;
+  try { return action(); } finally { Math.random = random; }
+}
+
+test('a ball that holds catches one, and another takes its place', () => {
+  const got = [];
+  const { scene, dino } = aimedScene({}, { onCatch: (d) => got.push(d.number) });
+  assert.equal(scene.aimedAt(), dino);
+  scene.throwBall();
+  withLuck(0.1, () => play(scene, 8));
+  assert.deepEqual(got, [1]);
+  assert.ok(!scene.entities.includes(dino));
+  assert.equal(scene.entities.filter((e) => e.wild).length, 1);
+  assert.equal(scene.balls, 0);
+});
+
+test('a ball that does not hold lets go again', () => {
+  const got = [];
+  const { scene, dino } = aimedScene({}, { onCatch: (d) => got.push(d.number) });
+  scene.throwBall();
+  withLuck(0.95, () => play(scene, 5));
+  assert.deepEqual(got, []);
+  assert.ok(scene.entities.includes(dino) && !dino.held && !dino.claimed && !dino.hidden && dino.tint === null);
+  assert.equal(scene.balls, 0);
+});
+
+test('a ball thrown at nobody just misses', () => {
+  const { scene } = aimedScene({ x: 5 });
+  scene.throwBall();
+  play(scene, 3);
+  assert.equal(scene.balls, 0);
+});
+
+test('balls can interrupt any special event at any moment', () => {
+  for (const name of Object.keys(SPECIALS)) {
+    for (let run = 0; run < 60; run++) {
+      let catches = 0;
+      const { scene } = aimedScene({}, { onCatch: () => catches++ });
+      scene.addSpecial(name);
+      const throwAt = Math.random() * 14;
+      for (let t = 0, thrown = false; t < 90; t += STEP) {
+        if (t >= throwAt && !thrown) {
+          thrown = true;
+          const who = scene.entities.find((e) => e.dino && (e.special || e.held)) ?? scene.entities.find((e) => e.dino);
+          Object.assign(scene.aim, { x: who.x + who.sprite.width / 2, y: who.y + 1 });
+          scene.throwBall();
+        }
+        play(scene, STEP);
+      }
+      assert.ok(catches <= 1);
+      assert.equal(scene.balls, 0, name);
+      assert.ok(!scene.entities.some((e) => e.special), `${name} ended`);
+      assert.ok(scene.entities.every((e) => !e.held && !e.claimed && !e.hidden && e.tint === null), `${name} let everyone go`);
+      assert.ok(!scene.entities.some((e) => e.z === 199), 'no health bars left behind');
+    }
+  }
+});
+
+test('the target stays on the screen', () => {
+  const scene = new Scene(20, 8);
+  for (const way of ['up', 'left', 'down', 'right']) {
+    for (let i = 0; i < 50; i++) scene.moveAim(way);
+    assert.ok(scene.aim.x >= 0 && scene.aim.x < 20 && scene.aim.y >= 0 && scene.aim.y < 8);
+  }
+});
+
 test('words keep their question marks and are never mirrored', () => {
   const words = text('What? (Yes)', 231);
   for (const dir of ['left', 'right']) assert.equal(chars(words[dir][0][0]), 'What? (Yes)');

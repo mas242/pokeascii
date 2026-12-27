@@ -25,9 +25,15 @@ const RARE = living('rare');
 const SLOW = new Set([11, 14, 79, 80, 88, 89, 143]); // cocoons and heavyweights
 const NO_STEPS = new Set([23, 24, 50, 51, 88, 89, 100, 101, 132]); // slither, burrow, ooze or roll
 
+const AIM_STEPS = { up: [0, -1], down: [0, 1], left: [-3, 0], right: [3, 0] };
+const AIM_SHOWS_FOR = 15; // seconds after it was last used
+const MOST_BALLS = 3; // in play at once
+const HINT = 'arrows aim   space throw   c caught list';
+
 export class Scene {
-  constructor(width, height) {
+  constructor(width, height, { onCatch = () => {} } = {}) {
     this.bags = {};
+    this.onCatch = onCatch;
     this.reset(width, height);
   }
 
@@ -38,6 +44,9 @@ export class Scene {
     this.entities = [];
     this.lastSpecial = null;
     this.specialDelay = rand(3, 5);
+    this.balls = 0;
+    this.aim = { x: Math.floor(width / 2), y: Math.floor(height * 0.7), until: 0 };
+    this.hintUntil = 10;
 
     // Sky on top, a lake at the horizon, a beach, then the plain.
     this.lakeTop = Math.max(8, Math.floor(height * 0.36));
@@ -57,11 +66,12 @@ export class Scene {
   // ------------------------------------------------------------- entities
 
   // held: stands still while something happens to it.
+  // claimed: a ball has hit it, so everything else must leave it alone.
   // hidden: not drawn. tint: drawn all in one colour.
   add(props) {
     const entity = {
       x: 0, y: 0, z: 0, vx: 0, vy: 0, hop: 0, dir: 'right', age: 0, animate: 0,
-      color: props.sprite.color ?? 250, tint: null, held: false, hidden: false, dead: false,
+      color: props.sprite.color ?? 250, tint: null, held: false, claimed: false, hidden: false, dead: false,
       ...props,
     };
     this.entities.push(entity);
@@ -152,7 +162,7 @@ export class Scene {
   findWild(test) {
     const fromMiddle = (e) => Math.abs(e.x + e.sprite.width / 2 - this.width / 2);
     return this.entities
-      .filter((e) => e.wild && !e.dead && this.isOnScreen(e) && test(e))
+      .filter((e) => e.wild && !e.dead && !e.claimed && this.isOnScreen(e) && test(e))
       .sort((a, b) => fromMiddle(a) - fromMiddle(b))[0];
   }
 
@@ -167,6 +177,36 @@ export class Scene {
     const words = this.add({ sprite, life, z: 200, update: place });
     place(words);
     return words;
+  }
+
+  // ------------------------------------------------------------- catching
+
+  moveAim(direction) {
+    const [dx, dy] = AIM_STEPS[direction];
+    this.showAim();
+    this.aim.x = Math.max(0, Math.min(this.width - 1, this.aim.x + dx));
+    this.aim.y = Math.max(0, Math.min(this.height - 1, this.aim.y + dy));
+  }
+
+  showAim() {
+    this.aim.until = this.time + AIM_SHOWS_FOR;
+    this.hintUntil = this.aim.until;
+  }
+
+  // Whoever is under the target, or just beside it; the nearest if several are.
+  aimedAt({ x, y } = this.aim) {
+    return this.entities
+      .filter((e) => e.dino && !e.dead && !e.claimed
+        && x >= e.x - 1 && x <= e.x + e.sprite.width
+        && y >= e.y - e.hop - 1 && y <= e.y - e.hop + e.sprite.height)
+      .sort((a, b) => b.z - a.z)[0];
+  }
+
+  throwBall() {
+    this.showAim();
+    if (this.balls >= MOST_BALLS) return;
+    this.balls++;
+    this.run(throwing(this));
   }
 
   // -------------------------------------------------------------- scenery
@@ -219,11 +259,20 @@ export class Scene {
 
   addSpecial(name = pick(Object.keys(SPECIALS).filter((n) => n !== this.lastSpecial))) {
     this.lastSpecial = name;
-    const script = SPECIALS[name](this);
+    const cast = [];
+    this.run(SPECIALS[name](this, cast), { special: true, cast });
+  }
+
+  // Plays a script, a step each frame. If a ball hits anyone in its cast, the
+  // script is cut short, and its `finally` tidies up.
+  run(script, { cast = [], ...props } = {}) {
     if (script.next().done) return;
     this.add({
-      sprite: art.NOTHING, special: true,
-      update: (self, dt) => { if (script.next(dt).done) self.dead = true; },
+      sprite: art.NOTHING, ...props,
+      update: (self, dt) => {
+        if (cast.some((e) => e.claimed)) script.return();
+        if (script.next(dt).done) self.dead = true;
+      },
     });
   }
 
@@ -286,6 +335,13 @@ export class Scene {
       if (layer.row !== undefined) this.drawWaves(screen, layer.row);
       else if (!layer.hidden) this.drawEntity(screen, layer);
     }
+    this.drawAim(screen);
+  }
+
+  drawAim(screen) {
+    const write = (x, y, line, color) => [...line].forEach((char, i) => screen.set(x + i, y, char, color));
+    if (this.time < this.hintUntil) write(1, this.height - 1, HINT, art.WHITE);
+    if (this.time < this.aim.until) write(this.aim.x - 1, this.aim.y, '[+]', this.aimedAt() ? art.RED : art.WHITE);
   }
 
   drawWaves(screen, row) {
@@ -316,6 +372,65 @@ function* wait(seconds) {
   while (seconds > 0) seconds -= yield;
 }
 
+// Lets someone carry on, unless a ball has them now.
+function release(e) {
+  if (!e.claimed) Object.assign(e, { held: false, hidden: false, tint: null });
+}
+
+// A ball flies to the target. If anyone is there, it may or may not hold them.
+function* throwing(scene) {
+  const middleOf = (e) => ({ x: e.x + e.sprite.width / 2 - 1, y: e.y - e.hop + e.sprite.height / 2 });
+  const from = { x: scene.width / 2 - 1, y: scene.height };
+  const aim = { x: scene.aim.x, y: scene.aim.y };
+  // Aimed at someone, it follows them, so there's no need to lead a runner.
+  const target = scene.aimedAt();
+  let to = { x: aim.x - 1, y: aim.y };
+  const ball = scene.add({ sprite: art.BALL, z: 150, ...from });
+  for (let t = 0; t < 1; t += (yield) / 0.6) {
+    if (target && !target.dead) to = middleOf(target);
+    ball.x = from.x + (to.x - from.x) * t;
+    ball.y = from.y + (to.y - from.y) * t - Math.sin(t * Math.PI) * 6;
+  }
+  Object.assign(ball, to);
+
+  const hit = target && !target.dead && !target.claimed ? target : scene.aimedAt({ x: to.x + 1, y: to.y });
+  if (!hit) {
+    scene.add({ sprite: art.SPARK, animate: 4, life: 0.7, z: 150, x: to.x + 1, y: to.y });
+    ball.dead = true;
+    scene.balls--;
+    return;
+  }
+
+  const { dino } = hit;
+  Object.assign(hit, { claimed: true, held: true, hidden: false, tint: art.RED });
+  yield* wait(0.35);
+  hit.hidden = true;
+  const ground = hit.area === 'sky' ? scene.lakeTop : hit.foot;
+  while (ball.y < ground) ball.y = Math.min(ground, ball.y + 14 * (yield));
+
+  const caught = Math.random() < (dino.habitat === 'rare' ? 0.4 : 0.7);
+  for (let wobbles = caught ? 3 : randInt(1, 3); wobbles > 0; wobbles--) {
+    yield* wait(0.45);
+    for (const lean of [-1, 1, 0]) {
+      ball.x = to.x + lean;
+      yield* wait(0.13);
+    }
+  }
+  scene.balls--;
+  if (caught) {
+    scene.onCatch(dino);
+    ball.tint = art.GREY;
+    scene.say(`Gotcha! ${dino.label} was caught!`, hit, 2);
+    yield* wait(2);
+    hit.dead = true;
+  } else {
+    hit.claimed = false;
+    release(hit);
+    scene.say(`Oh no! ${dino.label} broke free!`, hit, 2);
+  }
+  ball.dead = true;
+}
+
 // Several of a kind travelling together; `places` are [columns behind, rows down].
 function addGroup(scene, dino, area, speed, places) {
   const dir = pick(['left', 'right']);
@@ -339,7 +454,7 @@ function become(e, dino) {
 
 export const SPECIALS = {
   // One of the legends flies by, trailing sparks.
-  * rare(scene) {
+  * rare(scene, cast) {
     const dino = pick(RARE);
     const lowest = Math.max(dino.sprite.height + 3, Math.floor(scene.height * 0.6));
     let nextSpark = 0;
@@ -354,126 +469,91 @@ export const SPECIALS = {
         });
       },
     });
+    cast.push(star);
     yield* wait(1.5);
-    scene.say(`A rare ${dino.name} appeared!`, star, 3);
-  },
-
-  // A ball comes flying in. Sometimes it holds.
-  * capture(scene) {
-    const target = scene.findWild((e) => e.area === 'plain');
-    if (!target) return;
-    const { name } = target.dino;
-    target.held = true;
-    scene.say(`A wild ${name} appeared!`, target, 1.4);
-    yield* wait(1.4);
-
-    const middle = target.x + target.sprite.width / 2 - 1;
-    const from = { x: middle + (middle > scene.width / 2 ? -34 : 34), y: scene.height };
-    const to = { x: middle, y: target.y + target.sprite.height / 2 };
-    const ball = scene.add({ sprite: art.BALL, z: 150, ...from });
-    for (let t = 0; t < 1; t += (yield) / 0.8) {
-      ball.x = from.x + (to.x - from.x) * t;
-      ball.y = from.y + (to.y - from.y) * t - Math.sin(t * Math.PI) * 6;
-    }
-    Object.assign(ball, to);
-    target.tint = art.RED;
-    yield* wait(0.35);
-    target.hidden = true;
-    while (ball.y < target.foot) ball.y = Math.min(target.foot, ball.y + 14 * (yield));
-
-    const caught = Math.random() < 0.7;
-    for (let wobbles = caught ? 3 : randInt(1, 3); wobbles > 0; wobbles--) {
-      yield* wait(0.45);
-      for (const lean of [-1, 1, 0]) {
-        ball.x = middle + lean;
-        yield* wait(0.13);
-      }
-    }
-    if (caught) {
-      ball.tint = art.GREY;
-      scene.say(`Gotcha! ${name} was caught!`, target, 2);
-      yield* wait(2);
-      target.dead = true;
-    } else {
-      Object.assign(target, { hidden: false, held: false, tint: null });
-      scene.say(`Oh no! ${name} broke free!`, target, 2);
-    }
-    ball.dead = true;
+    scene.say(`A rare ${dino.label} appeared!`, star, 3);
   },
 
   // Two walk up to each other and fight it out.
-  * battle(scene) {
+  * battle(scene, cast) {
     const foot = scene.randomFoot();
     const fighters = ['right', 'left'].map((dir) => ({
       who: scene.addDino(scene.nextResident('plain'), { special: true, speed: 14, dir, foot }),
       health: 1,
     }));
     const [left, right] = fighters.map((f) => f.who);
-    while (right.x - (left.x + left.sprite.width) > 4) yield;
-    for (const f of fighters) {
-      f.who.held = true;
-      f.who.hop = 0;
-      f.bar = scene.add({
-        sprite: art.healthBar(1), z: 199, x: f.who.x + f.who.sprite.width / 2 - 6, y: Math.max(1, f.who.y - 1),
-      });
-    }
-    // Announce it above whichever is taller, clear of both health bars.
-    const tallest = left.y < right.y ? left : right;
-    scene.say(`${left.dino.name} vs. ${right.dino.name}!`, tallest);
-    yield* wait(1.8);
+    cast.push(left, right);
+    try {
+      while (right.x - (left.x + left.sprite.width) > 4) yield;
+      for (const f of fighters) {
+        f.who.held = true;
+        f.who.hop = 0;
+        f.bar = scene.add({
+          sprite: art.healthBar(1), z: 199, x: f.who.x + f.who.sprite.width / 2 - 6, y: Math.max(1, f.who.y - 1),
+        });
+      }
+      // Announce it above whichever is taller, clear of both health bars.
+      const tallest = left.y < right.y ? left : right;
+      scene.say(`${left.dino.label} vs. ${right.dino.label}!`, tallest);
+      yield* wait(1.8);
 
-    let turn = randInt(0, 1);
-    while (fighters.every((f) => f.health > 0)) {
-      const attacker = fighters[turn].who;
-      const defender = fighters[1 - turn];
-      const lunge = attacker.dir === 'right' ? 3 : -3;
-      attacker.x += lunge;
-      defender.health -= rand(0.18, 0.45);
-      defender.bar.sprite = art.healthBar(defender.health);
-      defender.who.tint = art.RED;
-      scene.add({
-        sprite: art.HIT, animate: 6, life: 0.45, z: 151, y: defender.who.y + defender.who.sprite.height / 2 - 1,
-        x: attacker.dir === 'right' ? defender.who.x - 1 : defender.who.x + defender.who.sprite.width - 4,
-      });
-      yield* wait(0.25);
-      attacker.x -= lunge;
-      defender.who.tint = null;
-      yield* wait(0.6);
-      turn = 1 - turn;
-    }
+      let turn = randInt(0, 1);
+      while (fighters.every((f) => f.health > 0)) {
+        const attacker = fighters[turn].who;
+        const defender = fighters[1 - turn];
+        const lunge = attacker.dir === 'right' ? 3 : -3;
+        attacker.x += lunge;
+        defender.health -= rand(0.18, 0.45);
+        defender.bar.sprite = art.healthBar(defender.health);
+        defender.who.tint = art.RED;
+        scene.add({
+          sprite: art.HIT, animate: 6, life: 0.45, z: 151, y: defender.who.y + defender.who.sprite.height / 2 - 1,
+          x: attacker.dir === 'right' ? defender.who.x - 1 : defender.who.x + defender.who.sprite.width - 4,
+        });
+        yield* wait(0.25);
+        attacker.x -= lunge;
+        defender.who.tint = null;
+        yield* wait(0.6);
+        turn = 1 - turn;
+      }
 
-    const loser = fighters.find((f) => f.health <= 0).who;
-    const winner = loser === left ? right : left;
-    scene.say(`${loser.dino.name} fainted!`, tallest);
-    for (let i = 0; i < 8; i++) {
-      loser.hidden = !loser.hidden;
-      yield* wait(0.15);
+      const loser = fighters.find((f) => f.health <= 0).who;
+      scene.say(`${loser.dino.label} fainted!`, tallest);
+      for (let i = 0; i < 8; i++) {
+        loser.hidden = !loser.hidden;
+        yield* wait(0.15);
+      }
+      loser.dead = true;
+    } finally {
+      for (const f of fighters) if (f.bar) f.bar.dead = true;
+      release(left);
+      release(right);
     }
-    loser.dead = true;
-    for (const f of fighters) f.bar.dead = true;
-    yield* wait(0.6);
-    winner.held = false; // and off it goes
   },
 
   // Someone on the screen flickers between shapes, and settles on the new one.
-  * evolution(scene) {
+  * evolution(scene, cast) {
     const target = scene.findWild((e) => e.dino.evolvesTo.length > 0);
     if (!target) return;
+    cast.push(target);
     const before = target.dino;
     const after = byNumber.get(pick(before.evolvesTo));
     target.held = true;
-    scene.say(`What? ${before.name} is evolving!`, target, 2);
-    yield* wait(1.5);
-    target.tint = art.WHITE;
-    for (let pause = 0.5; pause > 0.06; pause *= 0.8) {
-      become(target, target.dino === before ? after : before);
-      yield* wait(pause);
+    try {
+      scene.say(`What? ${before.label} is evolving!`, target, 2);
+      yield* wait(1.5);
+      target.tint = art.WHITE;
+      for (let pause = 0.5; pause > 0.06; pause *= 0.8) {
+        become(target, target.dino === before ? after : before);
+        yield* wait(pause);
+      }
+      become(target, after);
+      target.tint = null;
+      scene.say(`${before.label} evolved into ${after.label}!`, target, 2.5);
+      yield* wait(2.5);
+    } finally {
+      release(target);
     }
-    become(target, after);
-    target.tint = null;
-    scene.say(`${before.name} evolved into ${after.name}!`, target, 2.5);
-    yield* wait(2.5);
-    target.held = false;
   },
 
   * flock(scene) {

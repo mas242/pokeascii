@@ -49,6 +49,7 @@ export function parseDinodex(source) {
     const margin = Math.min(...rows.map((row) => row.length - row.trimStart().length));
     return {
       ...entry,
+      label: `No. ${entry.number}`, // what players see
       evolvesTo: EVOLUTIONS.get(entry.number) ?? [],
       sprite: sprite(rows.map((row) => row.slice(margin)).join('\n'), { color, paint }),
     };

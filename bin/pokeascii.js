@@ -1,22 +1,29 @@
 #!/usr/bin/env node
 import { readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { Caught, CaughtList } from '../src/caught.js';
 import { Intro } from '../src/intro.js';
+import { Keys } from '../src/keys.js';
 import { Scene } from '../src/scene.js';
 import { Screen } from '../src/screen.js';
 
-const HELP = `Pokeascii - a world of wild dinos for your terminal
+const HELP = `Pokeascii - a world of wild critters for your terminal
 
 Usage: pokeascii [options]
 
 Options:
-  --no-intro      go straight to the wild dinos
+  --no-intro      go straight to the wild critters
   -h, --help      show this help
   -v, --version   show the version
 
 Keys:
-  q   quit (Ctrl+C and Esc work too)
-  p   pause / resume
-  r   redraw with a brand new world
+  arrows   move the target
+  space    throw a ball at it
+  c        open / close the caught list
+  p        pause / resume
+  r        redraw with a brand new world
+  q        quit (Ctrl+C and Esc work too)
 
 During the intro, any key but the quit keys skips to the world.`;
 
@@ -43,7 +50,9 @@ if (arg === '-h' || arg === '--help') {
 function run() {
   const size = () => [stdout.columns || 80, stdout.rows || 24];
   const screen = new Screen(...size());
-  const scene = new Scene(...size());
+  const caught = new Caught(join(homedir(), '.pokeascii.json'));
+  const scene = new Scene(...size(), { onCatch: (dino) => caught.add(dino) });
+  let list = null; // the caught list, while it is open
   let intro = showIntro ? new Intro() : null;
   let paused = false;
   let last = performance.now(); // a steady timer: the time of day can jump backwards
@@ -64,15 +73,25 @@ function run() {
 
   stdin.setRawMode(true);
   stdin.setEncoding('utf8');
-  stdin.on('data', (key) => {
-    if (['q', 'Q', '\x03', '\x1b'].includes(key)) process.exit(0);
+  const keys = new Keys((key) => {
+    if (key === 'q' || key === '\x03') process.exit(0);
+    if (list) {
+      if (key === 'c' || key === 'escape') list = null;
+      else list.press(key);
+      return;
+    }
+    if (key === 'escape') process.exit(0);
     if (intro) {
       intro = null;
       return;
     }
-    if (key === 'p' || key === 'P') paused = !paused;
-    if (key === 'r' || key === 'R') restart();
+    if (key === 'c') list = new CaughtList(caught);
+    if (key === 'p') paused = !paused;
+    if (key === 'r') restart();
+    if (['up', 'down', 'left', 'right'].includes(key)) scene.moveAim(key);
+    if (key === ' ' && !paused) scene.throwBall();
   });
+  stdin.on('data', (input) => keys.feed(input));
   stdout.on('resize', restart);
 
   setInterval(() => {
@@ -83,8 +102,9 @@ function run() {
     intro?.update(dt);
     if (intro?.done) intro = null;
     // The world waits behind the ball until it starts to open.
-    if (!paused && (!intro || intro.opening)) scene.update(dt);
-    scene.draw(screen);
+    if (!paused && !list && (!intro || intro.opening)) scene.update(dt);
+    if (list) list.draw(screen);
+    else scene.draw(screen);
     intro?.draw(screen);
     const frame = screen.flush();
     if (frame) stdout.write(frame);
