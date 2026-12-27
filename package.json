@@ -1,0 +1,21 @@
+{
+  "name": "pokeascii",
+  "version": "0.1.0",
+  "description": "A world of wild ASCII dinos for your terminal, like asciiquarium.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "pokeascii": "bin/pokeascii.js"
+  },
+  "files": [
+    "bin",
+    "src"
+  ],
+  "scripts": {
+    "start": "node bin/pokeascii.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}
