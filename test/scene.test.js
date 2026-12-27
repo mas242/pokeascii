@@ -99,7 +99,7 @@ test('the intro welcomes you, then opens onto the world', () => {
       seen += screen.toString();
       intro.update(STEP);
     }
-    assert.equal(seen.includes('Welcome to the world of...'), w >= 30);
+    assert.equal(seen.includes('Welcome to the world of'), w >= 30);
     assert.equal(seen.includes('by Andelin Software'), w >= 30, 'credit shows when it fits');
     if (w === 30) assert.ok(seen.includes('POKEASCII'));
     screen.chars.fill('.');

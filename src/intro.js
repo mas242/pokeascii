@@ -2,7 +2,7 @@
 // then opens to reveal the world inside.
 import { GREY, RED, WHITE, YELLOW } from './sprites.js';
 
-const WELCOME = 'Welcome to the world of...';
+const WELCOME = 'Welcome to the world of';
 const CREDIT = 'by Andelin Software';
 const TYPING_SPEED = 16; // characters a second
 const NAME_AT = WELCOME.length / TYPING_SPEED + 0.5;
