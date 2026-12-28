@@ -73,8 +73,17 @@ export const newGameQuestion = ({ score }) => `Start a new game? You've caught $
 const LIST_TOP = 3;
 const LIST_WIDTH = 20;
 
-// The screen that shows them: numbers down the left, the chosen one's drawing
-// on the right. `onNewGame` is called once the player is sure, and says whether
+function wrap(text, width) {
+  const lines = [];
+  for (const word of text.split(' ')) {
+    if (lines.length && `${lines.at(-1)} ${word}`.length <= width) lines[lines.length - 1] += ` ${word}`;
+    else lines.push(word);
+  }
+  return lines;
+}
+
+// The screen that shows them: numbers down the left, the chosen one's drawing,
+// name and description on the right. `onNewGame` is called once the player is sure, and says whether
 // it worked. `onCongrats` shows the congratulations again, once they're earned.
 export class CaughtList {
   constructor(caught, onNewGame = () => true, onCongrats = () => {}) {
@@ -144,12 +153,23 @@ export class CaughtList {
       write(1, LIST_TOP + row, line, here ? WHITE : missing ? RED : GREY);
     });
 
-    const { sprite, label } = byNumber.get(numbers[this.chosen]);
-    const left = LIST_WIDTH + Math.max(0, Math.floor((width - LIST_WIDTH - sprite.width) / 2));
-    const top = LIST_TOP + Math.max(0, Math.floor((this.page - sprite.height - 2) / 2));
+    // The name above the drawing and the description below, all centred.
+    const { sprite, label, lettering, description } = byNumber.get(numbers[this.chosen]);
+    const room = width - LIST_WIDTH;
+    // Lettering that doesn't fit gives way to the plain number.
+    const name = lettering.length && lettering[0].length <= room - 1 ? lettering : [label];
+    const words = wrap(description, Math.max(10, Math.min(46, room - 2)));
+    const top = LIST_TOP + Math.max(0, Math.floor((this.page - sprite.height - name.length - words.length - 2) / 2));
+    const center = (length) => LIST_WIDTH + Math.max(0, Math.floor((room - length) / 2));
+    const left = center(sprite.width);
+    const spriteTop = top + name.length + 1;
+    const column = (lines, y, color) => lines.forEach((line, i) => {
+      if (y + i < height - 2) write(center(line.length), y + i, line, color);
+    });
+    column(name, top, missing ? RED : YELLOW);
     sprite.right[0].forEach((row, y) => row.forEach((cell, x) => {
-      if (cell) screen.set(left + x, top + y, cell.char, sprite.paint[cell.key] ?? sprite.color);
+      if (cell) screen.set(left + x, spriteTop + y, cell.char, sprite.paint[cell.key] ?? sprite.color);
     }));
-    write(left + Math.floor((sprite.width - label.length) / 2), top + sprite.height + 1, label, missing ? RED : WHITE);
+    column(words, spriteTop + sprite.height + 1, WHITE);
   }
 }

@@ -58,3 +58,9 @@ test('n on the caught list starts a new game', async () => {
   assert.equal(status, 0, stderr);
   assert.deepEqual([now, old], [{}, { 25: 2 }]);
 });
+
+test('the caught list shows a description', async () => {
+  const { status, stdout, stderr } = await play(['--no-intro'], [[300, 'c'], [600, 'q']]);
+  assert.equal(status, 0, stderr);
+  assert.match(stdout, /Chubby/);
+});

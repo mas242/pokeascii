@@ -50,7 +50,9 @@ an area gets a turn before anyone repeats. Now and then, one at a time:
 ## Development
 
 `npm test` runs the tests. The critters are all in `src/dinos.txt`, which explains its own format;
-edit a drawing there and it is picked up the next time you run. The scenery is in `src/sprites.js`.
+edit a drawing there and it is picked up the next time you run. Their names
+are drawn in `src/names.txt`, their descriptions are in `src/descriptions.txt`, and the scenery is
+in `src/sprites.js`.
 
 ## License
 

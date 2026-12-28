@@ -17,6 +17,16 @@ test('all 151 are loaded, in order, with usable art and colours', () => {
   }
 });
 
+test('everyone has a drawn name and a description, and goes by number', () => {
+  for (const { number, label, lettering, description } of DINODEX) {
+    assert.equal(label, `No. ${number}`);
+    assert.equal(lettering.length, 3, label);
+    assert.ok(lettering[0].length > 5 && lettering[0].length <= 52, label);
+    assert.doesNotMatch(lettering.join(''), /[a-z#]/, label);
+    assert.ok(description.length > 10, label);
+  }
+});
+
 test('reads headers, colours and drawings', () => {
   const [dino] = parseDinodex('A note\n#7|Test|walk|75|#=130,==229\r\n   __\r\n  /=#>\r\n');
   assert.equal(dino.name, 'Test');

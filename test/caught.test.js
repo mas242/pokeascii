@@ -89,7 +89,7 @@ test('m switches between caught and missing, keeping your place in each', () => 
   assert.match(shows(), /CAUGHT LIST[\s\S]*> No\. 2\b[\s\S]*m missing/);
   list.press('m');
   assert.match(shows(), /MISSING LIST {2}148 to go[\s\S]*> No\. 3\b[\s\S]*m caught/);
-  assert.doesNotMatch(shows(), /No\. [124]\n/);
+  assert.doesNotMatch(shows(), /^ +No\. [124]\b/m);
   assert.equal(screen.colors[80 + 2], 196, 'the title is red');
   assert.equal(screen.colors[4 * 80 + 3], 196, 'so are the names');
   list.press('down');
@@ -130,7 +130,20 @@ test('the list is completed once a game, and says so', () => inFolder((folder) =
   }
 }));
 
-test('the list shows everyone caught, at any size, without saying dino', () => {
+test('the name sits above the drawing, and the description below', () => {
+  const caught = new Caught(join(tmpdir(), 'pokeascii-no-such-folder', 'x.json'));
+  const { lettering, sprite, description } = byNumber.get(95);
+  caught.counts.set(95, 1);
+  const screen = new Screen(80, 24);
+  new CaughtList(caught).draw(screen);
+  const rows = screen.toString().split('\n').map((line) => line.slice(20));
+  const drawing = sprite.right[0].at(-1).map((cell) => cell?.char ?? ' ').join('').trim();
+  const [name, art, words] = [lettering[2].trim(), drawing, description.split(' ')[0]]
+    .map((part) => rows.findIndex((row) => row.includes(part)));
+  assert.ok(name > 0 && name < art && art < words, [name, art, words].join());
+});
+
+test('the list shows everyone caught, at any size, with descriptions', () => {
   for (const [w, h] of [[80, 24], [120, 40], [20, 8], [1, 1]]) {
     const caught = new Caught(join(tmpdir(), 'pokeascii-no-such-folder', 'x.json'));
     const list = new CaughtList(caught);
@@ -141,7 +154,12 @@ test('the list shows everyone caught, at any size, without saying dino', () => {
     for (let n = 1; n <= 151; n++) {
       list.draw(screen);
       if (w >= 80) assert.match(screen.toString(), new RegExp(`> No\\. ${n}\\b`));
-      assert.doesNotMatch(screen.toString(), /dino/i);
+      assert.doesNotMatch(screen.toString(), /dino\d/i);
+      if (w >= 80) {
+        const shown = screen.toString().split('\n').map((line) => line.slice(20).trim()).join(' ').replace(/ +/g, ' ');
+        for (const row of byNumber.get(n).lettering) assert.ok(screen.toString().includes(row.trimEnd()), `the name of ${n} fits`);
+        assert.ok(shown.includes(byNumber.get(n).description), `the whole description of ${n} fits`);
+      }
       list.press('down');
     }
     for (const key of ['right', 'down', 'left', 'up', 'x']) list.press(key);

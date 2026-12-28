@@ -1,5 +1,5 @@
 // The dinodex: reads the drawings in dinos.txt. The format is explained at the top of
-// that file; anything before the first header is ignored.
+// that file, descriptions.txt has their descriptions and names.txt their names. Anything before the first header is ignored.
 import { readFileSync } from 'node:fs';
 import { sprite } from './sprites.js';
 
@@ -31,7 +31,27 @@ function parsePaint(list, where) {
   return paint;
 }
 
-export function parseDinodex(source) {
+// '25. Some words.' -> 25: 'Some words.'
+export function parseDescriptions(source) {
+  const lines = source.split(/\r?\n/).map((line) => /^(\d+)\. (.+)$/.exec(line.trim()));
+  return new Map(lines.filter(Boolean).map(([, number, words]) => [Number(number), words]));
+}
+
+// '#25' and the three rows below it -> 25: the rows, all the same length
+export function parseLettering(source) {
+  const lines = source.split(/\r?\n/);
+  const found = new Map();
+  lines.forEach((line, i) => {
+    const match = /^#(\d+)$/.exec(line.trim());
+    if (!match) return;
+    const rows = lines.slice(i + 1, i + 4);
+    const width = Math.max(...rows.map((row) => row.length));
+    found.set(Number(match[1]), rows.map((row) => row.padEnd(width)));
+  });
+  return found;
+}
+
+export function parseDinodex(source, { descriptions, lettering } = {}) {
   const entries = [];
   for (const line of source.split(/\r?\n/)) {
     const match = HEADER.exec(line);
@@ -50,12 +70,18 @@ export function parseDinodex(source) {
     return {
       ...entry,
       label: `No. ${entry.number}`, // what players see
+      lettering: lettering?.get(entry.number) ?? [], // its name, as art
+      description: descriptions?.get(entry.number) ?? '',
       evolvesTo: EVOLUTIONS.get(entry.number) ?? [],
       sprite: sprite(rows.map((row) => row.slice(margin)).join('\n'), { color, paint }),
     };
   });
 }
 
-export const DINODEX = parseDinodex(readFileSync(new URL('./dinos.txt', import.meta.url), 'utf8'));
+const read = (file) => readFileSync(new URL(file, import.meta.url), 'utf8');
+export const DINODEX = parseDinodex(read('./dinos.txt'), {
+  descriptions: parseDescriptions(read('./descriptions.txt')),
+  lettering: parseLettering(read('./names.txt')),
+});
 export const byNumber = new Map(DINODEX.map((dino) => [dino.number, dino]));
 export const living = (...habitats) => DINODEX.filter((dino) => habitats.includes(dino.habitat));
