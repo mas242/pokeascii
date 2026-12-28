@@ -70,3 +70,8 @@ in `src/sprites.js`.
 ## License
 
 [MIT](LICENSE).
+
+## Disclaimer
+
+This is an unofficial, non-commercial fan project. The MIT license covers the code only. Any
+characters and trademarks belong to their respective owners, who have not endorsed or sponsored it.
