@@ -3,19 +3,32 @@
 A world of wild ASCII critters for your terminal. Like
 [asciiquarium](https://robobunny.com/projects/asciiquarium/html/), but with 151 critters to catch.
 
-It opens with a short intro. Press any key to skip it, or run with `--no-intro` to never see it.
+It opens with a short intro. Press any key to skip it, or run `pokeascii --no-intro` to never see it.
 
-## Run it
+## Install
 
-You need [Node.js](https://nodejs.org) 18 or newer and a terminal with 256 colours. There are no
-other dependencies.
+You need [Node.js](https://nodejs.org) 18 or newer. The package and the command are both called
+`pokeascii`. It runs on Windows, macOS and Linux, in any terminal with 256 colours, and has no other
+dependencies.
 
 ```
-npm start
-npm start -- --no-intro
+npm install -g pokeascii
+pokeascii
 ```
 
-To get a `pokeascii` command that works anywhere, run `npm link` in this folder once.
+To try it without installing: `npx pokeascii`. To update to the newest version:
+
+```
+npm install -g pokeascii@latest
+```
+
+On macOS or Linux you can use [Homebrew](https://brew.sh) instead, which installs Node.js for you:
+
+```
+brew install mas242/tap/pokeascii
+```
+
+To run it from a copy of the code: `npm start`.
 
 ## Keys
 
